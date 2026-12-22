@@ -476,7 +476,7 @@
 
     // GP angle, under the line
     var dm = d0*0.45, ang = Math.atan((Y(gp(0)) - Y(gp(d0)))/(X(0) - X(d0)))*180/Math.PI;
-    s.push('<text transform="translate('+X(dm)+','+Y(gp(dm))+') rotate('+ang+')" font-size="10.5" fill="'+BLUE+'" text-anchor="middle" dy="15"'+HALO+'>'+fpaTxt(p.fpa)+'° ['+p.fpaC.toFixed(1)+'° ind.]</text>');
+    s.push('<text transform="translate('+X(dm)+','+Y(gp(dm))+') rotate('+ang+')" font-size="10.5" fill="'+BLUE+'" text-anchor="middle" dy="17"'+HALO+'><tspan font-size="14" font-weight="700">FPA '+p.fpaC.toFixed(1)+'°</tspan> (true '+fpaTxt(p.fpa)+'°)</text>');
 
     // distances
     var y2 = yG + 31;
