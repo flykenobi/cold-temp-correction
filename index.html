@@ -91,9 +91,12 @@
   .seg button{flex:1;background:var(--card2);color:var(--muted);border:0;padding:11px 6px;font-size:14px;font-weight:700;letter-spacing:.8px;cursor:pointer}
   .seg button+button{border-left:1px solid var(--line)}
   .seg button.on[data-v="unc"]{background:rgba(255,107,91,.18);color:var(--warn)}
+  .seg button.on[data-v="oma"],.seg button.on[data-v="lido"]{background:rgba(92,200,255,.16);color:var(--cold)}
   .seg button.on[data-v="cor"]{background:rgba(255,176,32,.18);color:var(--accent)}
   svg{width:100%;height:auto;display:block}
   .foot{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .notes{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45}
+  .notes li{margin-bottom:7px}
   .hidden{display:none}
 </style>
 </head>
@@ -101,7 +104,7 @@
 <header>
   <div>
     <h1>❄️ Cold Temperature Correction</h1>
-    <div class="sub">ICAO Doc 8168 · rounded up to 10 ft</div>
+    <div class="sub" id="subLine"></div>
   </div>
   <button class="btn ghost" id="clearBtn">Clear</button>
 </header>
@@ -127,6 +130,10 @@
       </label>
     </div>
     <div class="isa" id="isaLine"></div>
+    <div class="seg" id="methodSeg" style="margin:10px 0 0">
+      <button type="button" data-v="oma">OM-A TABLE</button><button type="button" data-v="lido">LIDO / FORMULA</button>
+    </div>
+    <div id="methodMsg" style="margin-top:10px"></div>
   </section>
 
   <section class="card">
@@ -155,15 +162,27 @@
     <div id="cmpWrap"></div>
   </section>
 
+  <section class="card">
+    <h2>Procedure notes</h2>
+    <ul class="notes">
+      <li><b>ATC:</b> advise ATC when you apply temperature corrections. Do not correct altitudes assigned on radar vectors, or on a direct routing off an ATS route (OM-A 8.1.1.8).</li>
+      <li><b>RNP to LNAV/VNAV minima:</b> with the temperature within the chart limits, do not correct the FAF altitude (CWOM 10.4.12.2).</li>
+      <li><b>FINAL APP:</b> not available when the FAF / FDP altitude needs correction (OM-B 2.12.18).</li>
+      <li><b>FLS (F-G/S):</b> the beam is already temperature compensated, so do not use the corrected FPA. Still correct the minima, the altitudes before the beam, and the altitude/distance check in F-APP+RAW or RAW ONLY (FCTM).</li>
+      <li><b>Corrected FPA:</b> for selected FPA guidance only (CWOM 8.2.1).</li>
+    </ul>
+  </section>
+
   <section class="card foot">
-    Correction formula (ICAO Doc 8168): ΔH = H·(15 − t₀) / (273 + t₀ − ½·L₀·(H + H₀)),
+    <b>OM-A TABLE</b>: OM-A 8.1.1.8 / CWOM 8.4.1.2 values (sea-level aerodrome, conservative at higher aerodromes),
+    interpolated for height and temperature and rounded up to 10 ft. Heights below 200 ft use the 200 ft column.
+    Above 5000 ft or below −50 °C the sea-level formula is used. No correction above 0 °C.<br>
+    <b>LIDO / FORMULA</b> (ICAO Doc 8168): ΔH = H·(15 − t₀) / (273 + t₀ − ½·L₀·(H + H₀)),
     with H = height above the altimeter setting source, H₀ = its elevation,
-    t₀ = t<sub>AD</sub> + L₀·H₀ (temperature reduced to sea level), L₀ = 0.00198 °C/ft.
-    The correction is rounded up to the next 10 ft and added to the published altitude.
-    No correction when t₀ ≥ 15 °C (at or above ISA).<br>
-    True height of an uncorrected altitude is found by solving h + ΔH(h) = H.
+    t₀ = t<sub>AD</sub> + L₀·H₀, L₀ = 0.00198 °C/ft, rounded up to 10 ft. Accounts for aerodrome elevation;
+    no correction at or above ISA.<br>
+    True height of an uncorrected altitude is found by solving h + ΔH(h) = H with the selected method.
     Corrected FPA and missed-approach gradient are scaled by the FAF ratio (H + ΔH)/H.<br>
-    Do not correct ATC-assigned altitudes or radar vectors on your own: tell ATC.
     For reference only: the operator's procedures and the published charts prevail.
   </section>
 </main>
@@ -190,6 +209,7 @@
 
   function num(v){ if(v===""||v===null||v===undefined) return NaN; return parseFloat(String(v).replace(",", ".")); }
   function ceil10(x){ return Math.ceil(x/10 - 1e-9)*10; }
+  function fpaTxt(x){ var t = x.toFixed(2); return t.charAt(t.length-1) === "0" ? x.toFixed(1) : t; }
   function fmt(n){ return String(Math.round(n)); }
 
   // ICAO Doc 8168 correction for height H above source of elevation H0, AD temperature tAD
@@ -201,13 +221,38 @@
   }
   // true height reached when flying an uncorrected indicated height Hind
   function trueHeight(Hind, tAD, H0){
-    var h = Hind;
-    for(var i=0;i<60;i++){ h = Hind - corr(h, tAD, H0); }
-    return h;
+    var lo = 0, hi = Hind;
+    for(var i=0;i<50;i++){ var h = (lo + hi)/2; if(h + dH(h, tAD, H0) > Hind) hi = h; else lo = h; }
+    return hi;
   }
+  // OM-A 8.1.1.8 / CWOM 8.4.1.2 tabulated corrections (ft)
+  var TAB_H = [200,300,400,500,600,700,800,900,1000,1500,2000,3000,4000,5000];
+  var TAB_T = [0,-10,-20,-30,-40,-50];
+  var TAB = [
+    [20,20,30,30,40,40,50,50,60,90,120,170,230,280],
+    [20,30,40,50,60,70,80,90,100,150,200,290,390,490],
+    [30,50,60,70,90,100,120,130,140,210,280,420,570,710],
+    [40,60,80,100,120,140,150,170,190,280,380,570,760,950],
+    [50,80,100,120,150,170,190,220,240,360,480,720,970,1210],
+    [60,90,120,150,180,210,240,270,300,450,590,890,1190,1500]
+  ];
+  function tableCorr(H, tAD){
+    if(!(H > 0) || tAD > 0) return 0;
+    if(tAD < -50) return corr(H, tAD, 0);
+    if(H > 5000) return Math.max(corr(H, tAD, 0), tableCorr(5000, tAD));
+    var h = Math.max(H, 200), i = 0, j = 0;
+    while(i < TAB_H.length - 2 && h > TAB_H[i+1]) i++;
+    while(j < TAB_T.length - 2 && tAD < TAB_T[j+1]) j++;
+    var u = (h - TAB_H[i])/(TAB_H[i+1] - TAB_H[i]), v = (TAB_T[j] - tAD)/10;
+    function at(row){ return TAB[row][i] + u*(TAB[row][i+1] - TAB[row][i]); }
+    return at(j) + v*(at(j+1) - at(j));
+  }
+  function isOma(){ return state.method !== "lido"; }
+  // correction with the selected method
+  function dH(H, tAD, H0){ return isOma() ? tableCorr(H, tAD) : corr(H, tAD, H0); }
   function correctedAlt(alt, tAD, elev){
     var H = alt - elev;
-    var d = corr(H, tAD, elev);
+    var d = dH(H, tAD, elev);
     return { exact:d, delta: d>0 ? ceil10(d) : 0, alt: alt + (d>0 ? ceil10(d) : 0) };
   }
 
@@ -238,6 +283,11 @@
     var haveT = !isNaN(tAD);
     var t0 = haveT ? tAD + L0*elev : NaN;
     var isaAD = 15 - L0*elev;
+    var none = haveT && (isOma() ? tAD > 0 : t0 >= 15);   // no correction with the selected method
+    $("subLine").textContent = (isOma() ? "OM-A 8.1.1.8 table" : "ICAO Doc 8168 formula") + " · rounded up to 10 ft";
+    $("methodMsg").innerHTML = !haveT ? "" : tAD <= 0
+      ? '<div class="msg warn" style="margin:0">OAT 0 °C or colder: correction of promulgated minimum altitudes is <b>mandatory</b> (OM-A). Advise ATC.</div>'
+      : '<div class="msg info" style="margin:0">OAT above 0 °C: correction not mandatory (OM-A).' + (t0 < 15 && isOma() ? ' Select LIDO / FORMULA to see the values.' : '') + '</div>';
 
     $("isaLine").innerHTML = haveT
       ? 'ISA at AD: <b>' + isaAD.toFixed(1) + ' °C</b> · deviation: <b>ISA ' + ((tAD-isaAD)>=0?'+':'') + (tAD-isaAD).toFixed(1) + '</b>'
@@ -274,7 +324,7 @@
         alts.forEach(function(a,i){ h += '<td'+cls[i]+'>' + (a > elev ? fmt(correctedAlt(a, tAD, elev).alt) : '—') + '</td>'; });
         h += '</tr>';
       }
-      h += '</table></div><div class="foot" style="margin-top:6px">Anchored on FAF ' + fmt(fafA) + '′ at ' + dp + ' NM, GP ' + fpa.toFixed(1) +
+      h += '</table></div><div class="foot" style="margin-top:6px">Anchored on FAF ' + fmt(fafA) + '′ at ' + dp + ' NM, GP ' + fpaTxt(fpa) +
         '° (' + Math.round(ftnm) + ' ft/NM). Distances on the same reference as the FAF distance. ' +
         (cols.some(function(d){ return d > dp; }) ? 'Dimmed columns: beyond the FAF (GP extended).' : '') + '</div>';
       $("ladder").innerHTML = h;
@@ -285,10 +335,10 @@
 
     // messages
     var m = [];
-    if(haveT && t0 >= 15){
-      m.push('<div class="msg info">Temperature at or above ISA: no cold temperature correction required.</div>');
+    if(none){
+      m.push('<div class="msg info">' + (t0 >= 15 ? 'Temperature at or above ISA: no cold temperature correction required.' : 'OAT above 0 °C: the OM-A table gives no correction.') + '</div>');
     }
-    if(haveT && res.msa && res.faf){
+    if(haveT && !none && res.msa && res.faf){
       if(res.faf.pub >= res.msa.cor){
         m.push('<div class="msg ok">Published FAF (' + fmt(res.faf.pub) + ') is at or above corrected MSA (' + fmt(res.msa.cor) + ').<br>Approach can be commenced at published altitude.</div>');
       }else{
@@ -298,16 +348,16 @@
     $("msgs").innerHTML = m.join("");
 
     // profile
-    var ok = haveT && t0 < 15 && res.faf && !isNaN(dp) && dp > 0 && !isNaN(fpa) && fpa > 0;
+    var ok = haveT && !none && res.faf && !isNaN(dp) && dp > 0 && !isNaN(fpa) && fpa > 0;
     if(!ok){
-      $("profile").innerHTML = '<div class="msg info">Enter OAT, FAF altitude, FAF distance and FPA to draw the profile.</div>';
+      $("profile").innerHTML = none ? "" : '<div class="msg info">Enter OAT, FAF altitude, FAF distance and FPA to draw the profile.</div>';
       $("cmpWrap").innerHTML = "";
       save(); return;
     }
     var Hf = res.faf.pub - elev;
     var ratio = (Hf + res.faf.exact)/Hf;
     var fpaC = Math.atan(Math.tan(fpa*Math.PI/180)*ratio)*180/Math.PI;
-    var gaC = !isNaN(ga) ? Math.ceil(ga*ratio*10 - 1e-9)/10 : NaN; // rounded up
+    var gaC = !isNaN(ga) ? Math.round(ga*ratio*10)/10 : NaN; // nearest 0.1, as Lido
     var hTrue = trueHeight(Hf, tAD, elev);          // true height when flying published FAF alt uncorrected
     var dpNew = dp * hTrue / Hf;
     var pct = (dpNew/dp - 1)*100;
@@ -325,7 +375,7 @@
       '<tr><th></th><th>FAF not corrected</th><th>FAF corrected</th></tr>' +
       '<tr><td class="k">Altitude</td><td>' + fmt(res.faf.pub) + '′</td><td class="hi">' + fmt(res.faf.cor) + '′</td></tr>' +
       '<tr><td class="k">True altitude</td><td>' + fmt(trueAlt) + '′</td><td>' + fmt(res.faf.pub) + '′</td></tr>' +
-      '<tr><td class="k">FPA (indicated)</td><td>' + fpa.toFixed(1) + '°</td><td class="hi">' + fpaC.toFixed(1) + '°</td></tr>' +
+      '<tr><td class="k">FPA (indicated)</td><td>' + fpaTxt(fpa) + '°</td><td class="hi">' + fpaC.toFixed(1) + '°</td></tr>' +
       '<tr><td class="k">GP intercept</td><td>' + dpNew.toFixed(1) + ' NM <span style="font-size:12px;color:var(--warn)">(' + pct.toFixed(1) + '%)</span></td><td class="hi">' + dp.toFixed(1) + ' NM</td></tr>' +
       (!isNaN(gaC) ? '<tr><td class="k">Missed app. grad.</td><td>' + ga.toFixed(1) + ' %</td><td class="hi">' + gaC.toFixed(1) + ' %</td></tr>' : '') +
       '</table>';
@@ -383,7 +433,7 @@
     s.push('<circle cx="'+xI+'" cy="'+yFt+'" r="4.5" fill="'+trueCol+'"/>');
     var gpF = 0.42, mx = xThr + gpF*(X(p.dp) - xThr) - 4, my = yG + gpF*(Y(p.Hf) - yG);
     var ang = Math.atan((yG - Y(p.Hf))/(xThr - X(p.dp)))*180/Math.PI;
-    var gpTxt = corrMode ? p.fpa.toFixed(1)+'° GP ['+p.fpaC.toFixed(1)+'° ind.]' : p.fpa.toFixed(1)+'° GP';
+    var gpTxt = corrMode ? fpaTxt(p.fpa)+'° GP ['+p.fpaC.toFixed(1)+'° ind.]' : fpaTxt(p.fpa)+'° GP';
     s.push('<text transform="translate('+mx+','+my+') rotate('+ang+')" font-size="11" fill="'+BLUE+'" text-anchor="middle" dy="15">'+gpTxt+'</text>');
 
     // DA marker
@@ -429,6 +479,12 @@
       var v = e.target.getAttribute("data-v"); if(!v) return;
       state.view = v; setSeg(); compute();
     });
+    function setMethod(){ Array.prototype.forEach.call($("methodSeg").children, function(b){ b.classList.toggle("on", b.getAttribute("data-v") === (isOma()?"oma":"lido")); }); }
+    setMethod();
+    $("methodSeg").addEventListener("click", function(e){
+      var v = e.target.getAttribute("data-v"); if(!v) return;
+      state.method = v; setMethod(); compute();
+    });
     $("addRow").addEventListener("click", function(){
       // insert before DA / MDA
       var idx = state.rows.findIndex(function(r){ return r.da; });
@@ -445,7 +501,7 @@
   }
 
   // expose for tests
-  window.CTC = { corr:corr, trueHeight:trueHeight, correctedAlt:correctedAlt };
+  window.CTC = { corr:corr, trueHeight:trueHeight, correctedAlt:correctedAlt, tableCorr:tableCorr };
 
   load(); renderRows(); bind(); compute();
 })();
