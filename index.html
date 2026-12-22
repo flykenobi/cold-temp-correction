@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1724">
+<title>Cold Temperature Correction</title>
+<style>
+  :root{
+    --bg:#0f1724; --card:#172235; --card2:#1d2b42; --line:#2c3d5a;
+    --text:#e8eef7; --muted:#8fa1bd; --accent:#ffb020; --cold:#5cc8ff;
+    --ok:#3ccf8e; --warn:#ff6b5b; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-text-size-adjust:100%}
+  header{display:flex;align-items:center;gap:10px;padding:14px 16px calc(10px);
+    padding-top:calc(14px + env(safe-area-inset-top));border-bottom:1px solid var(--line);
+    position:sticky;top:0;background:var(--bg);z-index:5}
+  header h1{font-size:18px;margin:0;font-weight:650;letter-spacing:.2px}
+  header .sub{font-size:12px;color:var(--muted)}
+  header button{margin-left:auto}
+  main{max-width:760px;margin:0 auto;padding:12px 12px 40px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    padding:12px;margin-bottom:12px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);
+    margin:0 0 10px;font-weight:600}
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  @media(min-width:560px){.grid{grid-template-columns:repeat(5,1fr)}}
+  label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+  .inwrap{display:flex;align-items:center;background:var(--card2);border:1px solid var(--line);
+    border-radius:10px;overflow:hidden}
+  .inwrap:focus-within{border-color:var(--accent)}
+  input{width:100%;min-width:0;background:transparent;border:0;color:var(--text);
+    font-size:20px;padding:9px 10px;font-variant-numeric:tabular-nums;outline:none}
+  input::placeholder{color:#55688a}
+  .unit{padding:0 10px 0 0;color:var(--muted);font-size:13px}
+  .pm{border:0;border-left:1px solid var(--line);background:transparent;color:var(--accent);
+    font-size:18px;padding:9px 11px;cursor:pointer}
+  button.btn{background:var(--card2);color:var(--text);border:1px solid var(--line);
+    border-radius:10px;padding:9px 14px;font-size:14px;cursor:pointer}
+  button.btn:active{transform:scale(.98)}
+  button.ghost{background:transparent}
+  .isa{margin-top:10px;font-size:13px;color:var(--muted)}
+  .isa b{color:var(--cold)}
+  table.alt{width:100%;border-collapse:collapse;table-layout:fixed}
+  input[type=number]{-moz-appearance:textfield;appearance:textfield}
+  input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  table.alt th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;
+    text-align:left;padding:0 6px 6px;font-weight:600}
+  table.alt th.r,table.alt td.r{text-align:right}
+  table.alt td{padding:4px 4px;border-top:1px solid var(--line);vertical-align:middle}
+  table.alt td.name{font-weight:600;font-size:15px}
+  table.alt td.name input{font-size:15px;font-weight:600;padding:6px 4px}
+  table.alt td.pub .inwrap input{font-size:18px;padding:7px 8px}
+  td.cor{font-size:22px;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+  tr.key td{padding-top:10px;padding-bottom:10px}
+  tr.key td.name{font-size:20px;border-left:4px solid var(--accent);padding-left:10px}
+  tr.k-msa td.name{border-left-color:var(--ok)}
+  tr.k-msa td.cor{color:var(--ok)}
+  tr.key td.cor{font-size:28px}
+  tr.key td.pub .inwrap input{font-size:22px;padding:10px 8px}
+  tr.key td.delta{font-size:14px}
+  td.delta{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .del{background:none;border:0;color:var(--muted);font-size:16px;cursor:pointer;padding:2px}
+  .row-actions{display:flex;gap:8px;margin-top:10px}
+  .msg{border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.4;margin-bottom:10px}
+  .msg.ok{background:rgba(60,207,142,.12);border:1px solid rgba(60,207,142,.4)}
+  .msg.warn{background:rgba(255,107,91,.12);border:1px solid rgba(255,107,91,.45)}
+  .msg.info{background:rgba(92,200,255,.10);border:1px solid rgba(92,200,255,.35)}
+  table.cmp{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  table.cmp th,table.cmp td{border:1px solid var(--line);padding:8px;text-align:center}
+  table.cmp th{font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+  table.cmp td{font-size:17px}
+  table.cmp td.k{font-size:12px;color:var(--muted);text-align:left}
+  table.cmp td.hi{color:var(--accent);font-weight:700}
+  table.alt td.name .dist{margin-top:4px}
+  table.alt td.name .dist input{font-size:14px;font-weight:500;padding:5px 6px}
+  .ladwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table.lad{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;letter-spacing:-.3px}
+  table.lad th,table.lad td{border:1px solid var(--line);padding:7px 1px;text-align:center;white-space:nowrap}
+  table.lad th{font-size:14px;font-weight:700}
+  table.lad th .ln{font-size:10.5px;color:var(--muted);font-weight:600;letter-spacing:.4px;margin-top:2px}
+  table.lad td{font-size:13px;font-style:italic}
+  table.lad .lh{position:sticky;left:0;background:var(--card);font-size:9.5px;padding-left:4px;padding-right:3px;letter-spacing:0;color:var(--muted);font-style:normal;font-weight:600;text-align:left;letter-spacing:.5px}
+  table.lad tr.lc td{color:var(--accent);font-weight:700;font-style:normal;font-size:13.5px}
+  table.lad .bf{opacity:.4}
+  table.lad tr.lc td.lh{color:var(--accent);font-size:11px}
+  .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:4px 0 8px}
+  .seg button{flex:1;background:var(--card2);color:var(--muted);border:0;padding:11px 6px;font-size:14px;font-weight:700;letter-spacing:.8px;cursor:pointer}
+  .seg button+button{border-left:1px solid var(--line)}
+  .seg button.on[data-v="unc"]{background:rgba(255,107,91,.18);color:var(--warn)}
+  .seg button.on[data-v="cor"]{background:rgba(255,176,32,.18);color:var(--accent)}
+  svg{width:100%;height:auto;display:block}
+  .foot{font-size:11.5px;color:var(--muted);line-height:1.5}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>❄️ Cold Temperature Correction</h1>
+    <div class="sub">ICAO Doc 8168 · rounded up to 10 ft</div>
+  </div>
+  <button class="btn ghost" id="clearBtn">Clear</button>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Aerodrome &amp; approach</h2>
+    <div class="grid">
+      <label class="f">THR / AD Elev
+        <span class="inwrap"><input id="elev" type="number" inputmode="decimal" step="any" placeholder="0"><span class="unit">ft</span></span>
+      </label>
+      <label class="f">OAT (AD)
+        <span class="inwrap"><input id="oat" type="number" inputmode="decimal" step="any" placeholder="-20"><span class="unit">°C</span><button class="pm" id="oatPm" type="button" aria-label="Change sign">±</button></span>
+      </label>
+      <label class="f">FAF / DP dist
+        <span class="inwrap"><input id="dp" type="number" inputmode="decimal" step="any" placeholder="9.3"><span class="unit">NM</span></span>
+      </label>
+      <label class="f">FPA / GS
+        <span class="inwrap"><input id="fpa" type="number" inputmode="decimal" step="any" placeholder="3"><span class="unit">°</span></span>
+      </label>
+      <label class="f">Missed app. grad.
+        <span class="inwrap"><input id="ga" type="number" inputmode="decimal" step="any" placeholder="2.5"><span class="unit">%</span></span>
+      </label>
+    </div>
+    <div class="isa" id="isaLine"></div>
+  </section>
+
+  <section class="card">
+    <h2>Altitudes (QNH)</h2>
+    <table class="alt">
+      <colgroup><col style="width:27%"><col style="width:27%"><col style="width:28%"><col style="width:12%"><col style="width:6%"></colgroup><thead><tr><th>Fix</th><th>Published</th><th class="r">Corrected</th><th class="r">+Δ</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="row-actions">
+      <button class="btn" id="addRow" type="button">+ Add step-down / fix</button>
+    </div>
+  </section>
+
+  <section class="card hidden" id="ladderCard">
+    <h2>Altitudes vs distances</h2>
+    <div id="ladder"></div>
+  </section>
+
+  <section class="card" id="resCard">
+    <h2>Approach profile</h2>
+    <div id="msgs"></div>
+    <div class="seg" id="viewSeg">
+      <button type="button" data-v="unc">UNCORRECTED</button><button type="button" data-v="cor">CORRECTED</button>
+    </div>
+    <div id="profile"></div>
+    <div id="cmpWrap"></div>
+  </section>
+
+  <section class="card foot">
+    Correction formula (ICAO Doc 8168): ΔH = H·(15 − t₀) / (273 + t₀ − ½·L₀·(H + H₀)),
+    with H = height above the altimeter setting source, H₀ = its elevation,
+    t₀ = t<sub>AD</sub> + L₀·H₀ (temperature reduced to sea level), L₀ = 0.00198 °C/ft.
+    The correction is rounded up to the next 10 ft and added to the published altitude.
+    No correction when t₀ ≥ 15 °C (at or above ISA).<br>
+    True height of an uncorrected altitude is found by solving h + ΔH(h) = H.
+    Corrected FPA and missed-approach gradient are scaled by the FAF ratio (H + ΔH)/H.<br>
+    Do not correct ATC-assigned altitudes or radar vectors on your own: tell ATC.
+    For reference only: the operator's procedures and the published charts prevail.
+  </section>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var L0 = 0.00198; // °C per ft
+  var KEY = "ctc-v2";
+  var DEFAULT_ROWS = [
+    {name:"MSA", fixed:true, key:true},
+    {name:"FAF", fixed:true, faf:true, key:true},
+    {name:"DA / MDA", fixed:true, da:true}, {name:"Missed App.", fixed:true}
+  ];
+  var state = { elev:"", oat:"", dp:"", fpa:"3", ga:"2.5", rows:[] };
+
+  function load(){
+    try{ var s = JSON.parse(localStorage.getItem(KEY)); if(s && s.rows) state = s; }catch(e){}
+    if(!state.rows || !state.rows.length){
+      state.rows = DEFAULT_ROWS.map(function(r){ return {name:r.name, fixed:!!r.fixed, faf:!!r.faf, da:!!r.da, key:!!r.key, alt:""}; });
+    }
+  }
+  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+
+  function num(v){ if(v===""||v===null||v===undefined) return NaN; return parseFloat(String(v).replace(",", ".")); }
+  function ceil10(x){ return Math.ceil(x/10 - 1e-9)*10; }
+  function fmt(n){ return String(Math.round(n)); }
+
+  // ICAO Doc 8168 correction for height H above source of elevation H0, AD temperature tAD
+  function corr(H, tAD, H0){
+    if(!(H > 0)) return 0;
+    var t0 = tAD + L0*H0;
+    if(t0 >= 15) return 0;
+    return H*(15 - t0)/(273 + t0 - 0.5*L0*(H + H0));
+  }
+  // true height reached when flying an uncorrected indicated height Hind
+  function trueHeight(Hind, tAD, H0){
+    var h = Hind;
+    for(var i=0;i<60;i++){ h = Hind - corr(h, tAD, H0); }
+    return h;
+  }
+  function correctedAlt(alt, tAD, elev){
+    var H = alt - elev;
+    var d = corr(H, tAD, elev);
+    return { exact:d, delta: d>0 ? ceil10(d) : 0, alt: alt + (d>0 ? ceil10(d) : 0) };
+  }
+
+  var $ = function(id){ return document.getElementById(id); };
+  var inputs = ["elev","oat","dp","fpa","ga"];
+
+  function renderRows(){
+    var tb = $("rows"); tb.innerHTML = "";
+    state.rows.forEach(function(r, i){
+      var tr = document.createElement("tr");
+      if(r.key) tr.className = "key " + (r.faf ? "k-faf" : "k-msa");
+      tr.innerHTML =
+        '<td class="name">' + (r.fixed ? escapeHtml(r.name)
+          : '<input data-i="'+i+'" data-k="name" value="'+escapeHtml(r.name)+'" placeholder="Fix">') + '</td>' +
+        '<td class="pub"><span class="inwrap"><input data-i="'+i+'" data-k="alt" type="number" inputmode="decimal" step="any" placeholder="Altitude" value="'+escapeHtml(r.alt)+'"></span></td>' +
+        '<td class="cor r" id="c'+i+'"></td>' +
+        '<td class="delta r" id="d'+i+'"></td>' +
+        '<td>' + (r.fixed ? '' : '<button class="del" data-del="'+i+'" aria-label="Remove">✕</button>') + '</td>';
+      tb.appendChild(tr);
+    });
+  }
+  function escapeHtml(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];}); }
+
+  function compute(){
+    var elev = num(state.elev); if(isNaN(elev)) elev = 0;
+    var tAD = num(state.oat);
+    var dp = num(state.dp), fpa = num(state.fpa), ga = num(state.ga);
+    var haveT = !isNaN(tAD);
+    var t0 = haveT ? tAD + L0*elev : NaN;
+    var isaAD = 15 - L0*elev;
+
+    $("isaLine").innerHTML = haveT
+      ? 'ISA at AD: <b>' + isaAD.toFixed(1) + ' °C</b> · deviation: <b>ISA ' + ((tAD-isaAD)>=0?'+':'') + (tAD-isaAD).toFixed(1) + '</b>'
+      : 'Enter the aerodrome OAT.';
+
+    var res = {};
+    state.rows.forEach(function(r, i){
+      var a = num(r.alt);
+      var c = $("c"+i), d = $("d"+i);
+      if(!haveT || isNaN(a)){ c.textContent = ""; d.textContent = ""; return; }
+      var k = correctedAlt(a, tAD, elev);
+      c.textContent = fmt(k.alt);
+      d.textContent = k.delta ? "+" + k.delta : "—";
+      if(r.faf) res.faf = {pub:a, cor:k.alt, exact:k.exact};
+      if(r.da) res.da = {pub:a, cor:k.alt};
+      if(r.name === "MSA") res.msa = {pub:a, cor:k.alt};
+    });
+
+    // ALTITUDES vs DISTANCES ladder: anchored on FAF altitude at FAF distance,
+    // GP altitudes derived along the FPA (same distance reference as the FAF)
+    var fafRow = state.rows.filter(function(r){ return r.faf; })[0];
+    var fafA = fafRow ? num(fafRow.alt) : NaN;
+    if(!isNaN(fpa) && fpa > 0 && !isNaN(dp) && dp > 0 && !isNaN(fafA)){
+      var ftnm = 6076.12*Math.tan(fpa*Math.PI/180), cols = [9,8,7,6,5,4,3,2];
+      var alts = cols.map(function(d){ return Math.round((fafA - (dp - d)*ftnm)/10)*10; });
+      var cls = cols.map(function(d){ return d > dp + 1e-9 ? ' class="bf"' : ''; });
+      var h = '<div class="ladwrap"><table class="lad"><tr><th class="lh">NM</th>';
+      cols.forEach(function(d,i){ h += '<th'+cls[i]+'>' + d + '</th>'; });
+      h += '</tr><tr><td class="lh">ALT</td>';
+      alts.forEach(function(a,i){ h += '<td'+cls[i]+'>' + (a > elev ? fmt(a) : '—') + '</td>'; });
+      h += '</tr>';
+      if(haveT){
+        h += '<tr class="lc"><td class="lh">CORR</td>';
+        alts.forEach(function(a,i){ h += '<td'+cls[i]+'>' + (a > elev ? fmt(correctedAlt(a, tAD, elev).alt) : '—') + '</td>'; });
+        h += '</tr>';
+      }
+      h += '</table></div><div class="foot" style="margin-top:6px">Anchored on FAF ' + fmt(fafA) + '′ at ' + dp + ' NM, GP ' + fpa.toFixed(1) +
+        '° (' + Math.round(ftnm) + ' ft/NM). Distances on the same reference as the FAF distance. ' +
+        (cols.some(function(d){ return d > dp; }) ? 'Dimmed columns: beyond the FAF (GP extended).' : '') + '</div>';
+      $("ladder").innerHTML = h;
+    }else{
+      $("ladder").innerHTML = '<div class="foot">Enter FAF altitude, FAF distance and FPA.</div>';
+    }
+    $("ladderCard").classList.remove("hidden");
+
+    // messages
+    var m = [];
+    if(haveT && t0 >= 15){
+      m.push('<div class="msg info">Temperature at or above ISA: no cold temperature correction required.</div>');
+    }
+    if(haveT && res.msa && res.faf){
+      if(res.faf.pub >= res.msa.cor){
+        m.push('<div class="msg ok">Published FAF (' + fmt(res.faf.pub) + ') is at or above corrected MSA (' + fmt(res.msa.cor) + ').<br>Approach can be commenced at published altitude.</div>');
+      }else{
+        m.push('<div class="msg warn">Published FAF (' + fmt(res.faf.pub) + ') is below corrected MSA (' + fmt(res.msa.cor) + ').<br>Use the corrected FAF altitude (' + fmt(res.faf.cor) + ').</div>');
+      }
+    }
+    $("msgs").innerHTML = m.join("");
+
+    // profile
+    var ok = haveT && t0 < 15 && res.faf && !isNaN(dp) && dp > 0 && !isNaN(fpa) && fpa > 0;
+    if(!ok){
+      $("profile").innerHTML = '<div class="msg info">Enter OAT, FAF altitude, FAF distance and FPA to draw the profile.</div>';
+      $("cmpWrap").innerHTML = "";
+      save(); return;
+    }
+    var Hf = res.faf.pub - elev;
+    var ratio = (Hf + res.faf.exact)/Hf;
+    var fpaC = Math.atan(Math.tan(fpa*Math.PI/180)*ratio)*180/Math.PI;
+    var gaC = !isNaN(ga) ? Math.ceil(ga*ratio*10 - 1e-9)/10 : NaN; // rounded up
+    var hTrue = trueHeight(Hf, tAD, elev);          // true height when flying published FAF alt uncorrected
+    var dpNew = dp * hTrue / Hf;
+    var pct = (dpNew/dp - 1)*100;
+    var trueAlt = Math.round((hTrue + elev)/10)*10;
+
+    $("profile").innerHTML = drawProfile({
+      dp:dp, dpNew:dpNew, Hf:Hf, hTrue:hTrue, elev:elev,
+      fafPub:res.faf.pub, fafCor:res.faf.cor, trueAlt:trueAlt,
+      fpa:fpa, fpaC:fpaC, oat:tAD, da:res.da,
+      msaH: res.msa ? res.msa.pub - elev : 0, msaTrueUnc: res.msa ? trueHeight(res.msa.pub - elev, tAD, elev) : 0, msaPub: res.msa ? res.msa.pub : 0, msaCor: res.msa ? res.msa.cor : 0
+    });
+
+    $("cmpWrap").innerHTML =
+      '<table class="cmp" style="margin-top:12px">' +
+      '<tr><th></th><th>FAF not corrected</th><th>FAF corrected</th></tr>' +
+      '<tr><td class="k">Altitude</td><td>' + fmt(res.faf.pub) + '′</td><td class="hi">' + fmt(res.faf.cor) + '′</td></tr>' +
+      '<tr><td class="k">True altitude</td><td>' + fmt(trueAlt) + '′</td><td>' + fmt(res.faf.pub) + '′</td></tr>' +
+      '<tr><td class="k">FPA (indicated)</td><td>' + fpa.toFixed(1) + '°</td><td class="hi">' + fpaC.toFixed(1) + '°</td></tr>' +
+      '<tr><td class="k">GP intercept</td><td>' + dpNew.toFixed(1) + ' NM <span style="font-size:12px;color:var(--warn)">(' + pct.toFixed(1) + '%)</span></td><td class="hi">' + dp.toFixed(1) + ' NM</td></tr>' +
+      (!isNaN(gaC) ? '<tr><td class="k">Missed app. grad.</td><td>' + ga.toFixed(1) + ' %</td><td class="hi">' + gaC.toFixed(1) + ' %</td></tr>' : '') +
+      '</table>';
+    save();
+  }
+
+  function drawProfile(p){
+    var corrMode = state.view !== "unc";
+    var W = 360, H = 270, padL = 8, padR = 40, padT = 30, padB = 46;
+    var xMax = p.dp * 2.3;
+    var yMax = Math.max(p.fafCor - p.elev, (p.msaCor || 0) - p.elev) * 1.08;
+    function X(d){ return W - padR - (d/xMax)*(W - padL - padR); }
+    function Y(h){ return H - padB - (h/yMax)*(H - padT - padB); }
+    var xThr = X(0), yG = Y(0);
+    var ORANGE = "#ffb020", GREEN = "#3ccf8e", BLUE = "#5cc8ff", RED = "#ff6b5b";
+
+    // values for the selected view
+    var fafInd = corrMode ? p.fafCor : p.fafPub;                 // what the altimeter reads
+    var fafTrueH = corrMode ? p.Hf : p.hTrue;                    // true height above THR
+    var fafTrueAlt = Math.round((fafTrueH + p.elev)/10)*10;
+    var dInt = corrMode ? p.dp : p.dpNew;                        // GP intercept
+    var haveMsa = p.msaH > 0;
+    var msaInd = corrMode ? p.msaCor : p.msaPub;
+    var msaTrueH = corrMode ? p.msaH : p.msaTrueUnc;
+    var msaTrueAlt = Math.round((msaTrueH + p.elev)/10)*10;
+    var trueCol = corrMode ? ORANGE : RED;
+
+    var s = [];
+    s.push('<svg viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Roboto,sans-serif">');
+    // ground + runway
+    s.push('<line x1="'+padL+'" y1="'+yG+'" x2="'+(W-4)+'" y2="'+yG+'" stroke="#55688a" stroke-width="1.2"/>');
+    s.push('<rect x="'+xThr+'" y="'+(yG-3)+'" width="'+(W-4-xThr)+'" height="6" rx="1.5" fill="#2c3d5a" stroke="#8fa1bd" stroke-width=".8"/>');
+    s.push('<line x1="'+(xThr+4)+'" y1="'+yG+'" x2="'+(W-8)+'" y2="'+yG+'" stroke="#e8eef7" stroke-width="1" stroke-dasharray="4 4"/>');
+
+    // MSA: indicated (thin dashed) + true (dashed bold), across the GP, labels on the right
+    if(haveMsa){
+      var yMi = Y(msaInd - p.elev), yMt = Y(msaTrueH);
+      s.push('<line x1="'+padL+'" y1="'+yMi+'" x2="'+(W-4)+'" y2="'+yMi+'" stroke="'+GREEN+'" stroke-opacity=".55" stroke-width="1.2" stroke-dasharray="3 4"/>');
+      s.push('<line x1="'+padL+'" y1="'+yMt+'" x2="'+(W-4)+'" y2="'+yMt+'" stroke="'+GREEN+'" stroke-width="2" stroke-dasharray="8 5"/>');
+      s.push('<text x="'+(W-4)+'" y="'+(yMi-5)+'" font-size="10.5" fill="'+GREEN+'" fill-opacity=".8" text-anchor="end">MSA '+fmt(msaInd)+'′ indicated</text>');
+      s.push('<text x="'+(W-4)+'" y="'+(yMt+13)+'" font-size="11" font-weight="700" fill="'+GREEN+'" text-anchor="end">'+fmt(msaTrueAlt)+'′ TRUE</text>');
+    }
+
+    // FAF: indicated (thin) + true (bold), labels on the left
+    var xI = X(dInt), yFi = Y(fafInd - p.elev), yFt = Y(fafTrueH);
+    s.push('<line x1="'+padL+'" y1="'+yFi+'" x2="'+xI+'" y2="'+yFi+'" stroke="'+trueCol+'" stroke-opacity=".55" stroke-width="1.4" stroke-dasharray="3 4"/>');
+    s.push('<line x1="'+padL+'" y1="'+yFt+'" x2="'+xI+'" y2="'+yFt+'" stroke="'+trueCol+'" stroke-width="2.4"/>');
+    s.push('<line x1="'+xI+'" y1="'+yFi+'" x2="'+xI+'" y2="'+yG+'" stroke="'+trueCol+'" stroke-width="1" stroke-dasharray="3 4"/>');
+    s.push('<text x="'+padL+'" y="'+(yFi-6)+'" font-size="11" fill="'+trueCol+'" fill-opacity=".85">FAF '+fmt(fafInd)+'′ indicated'+(corrMode?' (corrected)':' (not corrected)')+'</text>');
+    s.push('<text x="'+padL+'" y="'+(yFt+15)+'" font-size="12" font-weight="700" fill="'+trueCol+'">'+fmt(fafTrueAlt)+'′ TRUE</text>');
+
+    // GP
+    var gpEndD = p.dp*1.01, gpEndH = p.Hf*gpEndD/p.dp;
+    s.push('<line x1="'+xThr+'" y1="'+yG+'" x2="'+X(gpEndD)+'" y2="'+Y(gpEndH)+'" stroke="'+BLUE+'" stroke-width="2.4"/>');
+    s.push('<circle cx="'+xI+'" cy="'+yFt+'" r="4.5" fill="'+trueCol+'"/>');
+    var gpF = 0.42, mx = xThr + gpF*(X(p.dp) - xThr) - 4, my = yG + gpF*(Y(p.Hf) - yG);
+    var ang = Math.atan((yG - Y(p.Hf))/(xThr - X(p.dp)))*180/Math.PI;
+    var gpTxt = corrMode ? p.fpa.toFixed(1)+'° GP ['+p.fpaC.toFixed(1)+'° ind.]' : p.fpa.toFixed(1)+'° GP';
+    s.push('<text transform="translate('+mx+','+my+') rotate('+ang+')" font-size="11" fill="'+BLUE+'" text-anchor="middle" dy="15">'+gpTxt+'</text>');
+
+    // DA marker
+    if(p.da && p.da.pub - p.elev > 0 && p.da.pub - p.elev < p.Hf){
+      var hd = p.da.pub - p.elev, dd = p.dp*hd/p.Hf;
+      s.push('<circle cx="'+X(dd)+'" cy="'+Y(hd)+'" r="3" fill="#e8eef7"/>');
+      s.push('<text x="'+(xThr+4)+'" y="'+(yG+32)+'" font-size="9.5" fill="#e8eef7" text-anchor="end">DA/MDA '+fmt(corrMode?p.da.cor:p.da.pub)+'′</text>');
+    }
+    // distance
+    s.push('<text x="'+xI+'" y="'+(yG+16)+'" font-size="12" font-weight="700" fill="'+trueCol+'" text-anchor="middle">'+dInt.toFixed(1)+' NM</text>');
+    s.push('<text x="'+xThr+'" y="'+(yG+16)+'" font-size="11" fill="#8fa1bd" text-anchor="middle">THR</text>');
+    // OAT box bottom-left
+    var oy = yG + 12;
+    s.push('<rect x="'+padL+'" y="'+oy+'" width="96" height="26" rx="6" fill="none" stroke="'+BLUE+'" stroke-width="1.2"/>');
+    s.push('<text x="'+(padL+48)+'" y="'+(oy+17.5)+'" font-size="12.5" fill="'+BLUE+'" text-anchor="middle" font-weight="600">OAT '+(p.oat>0?'+':'')+p.oat+'°C</text>');
+    s.push('</svg>');
+    return s.join("");
+  }
+
+  function bind(){
+    inputs.forEach(function(id){
+      var el = $(id); el.value = state[id] || "";
+      el.addEventListener("input", function(){ state[id] = el.value; compute(); });
+    });
+    $("oatPm").addEventListener("click", function(){
+      var v = num($("oat").value);
+      if(isNaN(v)){ $("oat").value = "-"; $("oat").focus(); return; }
+      $("oat").value = String(-v); state.oat = $("oat").value; compute();
+    });
+    $("rows").addEventListener("input", function(e){
+      var i = e.target.getAttribute("data-i"), k = e.target.getAttribute("data-k");
+      if(i === null) return;
+      state.rows[+i][k] = e.target.value; compute();
+    });
+    $("rows").addEventListener("click", function(e){
+      var d = e.target.getAttribute("data-del");
+      if(d === null) return;
+      state.rows.splice(+d, 1); renderRows(); compute();
+    });
+    function setSeg(){ Array.prototype.forEach.call($("viewSeg").children, function(b){ b.classList.toggle("on", b.getAttribute("data-v") === (state.view==="unc"?"unc":"cor")); }); }
+    setSeg();
+    $("viewSeg").addEventListener("click", function(e){
+      var v = e.target.getAttribute("data-v"); if(!v) return;
+      state.view = v; setSeg(); compute();
+    });
+    $("addRow").addEventListener("click", function(){
+      // insert before DA / MDA
+      var idx = state.rows.findIndex(function(r){ return r.da; });
+      if(idx < 0) idx = state.rows.length;
+      state.rows.splice(idx, 0, {name:"SDF", fixed:false, alt:""});
+      renderRows(); compute();
+    });
+    $("clearBtn").addEventListener("click", function(){
+      state.oat = ""; state.dp = "";
+      state.rows.forEach(function(r){ r.alt = ""; });
+      $("oat").value = ""; $("dp").value = "";
+      renderRows(); compute();
+    });
+  }
+
+  // expose for tests
+  window.CTC = { corr:corr, trueHeight:trueHeight, correctedAlt:correctedAlt };
+
+  load(); renderRows(); bind(); compute();
+})();
+</script>
+</body>
+</html>
