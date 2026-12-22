@@ -75,6 +75,7 @@
   table.cmp td{font-size:17px}
   table.cmp td.k{font-size:12px;color:var(--muted);text-align:left}
   table.cmp td.hi{color:var(--accent);font-weight:700}
+  table.cmp .sel{background:rgba(255,255,255,.06);color:var(--text)}
   table.alt td.name .dist{margin-top:4px}
   table.alt td.name .dist input{font-size:14px;font-weight:500;padding:5px 6px}
   .ladwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -90,9 +91,9 @@
   .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:4px 0 8px}
   .seg button{flex:1;background:var(--card2);color:var(--muted);border:0;padding:11px 6px;font-size:14px;font-weight:700;letter-spacing:.8px;cursor:pointer}
   .seg button+button{border-left:1px solid var(--line)}
-  .seg button.on[data-v="unc"]{background:rgba(255,107,91,.18);color:var(--warn)}
+  .seg button.on[data-v="vec"]{background:rgba(255,176,32,.18);color:var(--accent)}
   .seg button.on[data-v="oma"],.seg button.on[data-v="lido"]{background:rgba(92,200,255,.16);color:var(--cold)}
-  .seg button.on[data-v="cor"]{background:rgba(255,176,32,.18);color:var(--accent)}
+  .seg button.on[data-v="own"]{background:rgba(60,207,142,.18);color:var(--ok)}
   svg{width:100%;height:auto;display:block}
   .foot{font-size:11.5px;color:var(--muted);line-height:1.5}
   .notes{margin:0;padding-left:18px;font-size:13.5px;line-height:1.45}
@@ -137,6 +138,16 @@
   </section>
 
   <section class="card">
+    <h2>Situation</h2>
+    <div class="seg" id="viewSeg" style="margin:0">
+      <button type="button" data-v="vec">RADAR VECTORS</button><button type="button" data-v="own">NOT VECTORED</button>
+    </div>
+    <label class="f" id="atcWrap" style="margin-top:10px">Altitude assigned by ATC (blank = published FAF altitude)
+      <span class="inwrap"><input id="atc" type="number" inputmode="decimal" step="any"><span class="unit">ft</span></span>
+    </label>
+  </section>
+
+  <section class="card">
     <h2>Altitudes (QNH)</h2>
     <table class="alt">
       <colgroup><col style="width:27%"><col style="width:27%"><col style="width:28%"><col style="width:12%"><col style="width:6%"></colgroup><thead><tr><th>Fix</th><th>Published</th><th class="r">Corrected</th><th class="r">+Δ</th><th></th></tr></thead>
@@ -153,11 +164,8 @@
   </section>
 
   <section class="card" id="resCard">
-    <h2>Approach profile</h2>
+    <h2 id="profTitle">Approach profile</h2>
     <div id="msgs"></div>
-    <div class="seg" id="viewSeg">
-      <button type="button" data-v="unc">UNCORRECTED</button><button type="button" data-v="cor">CORRECTED</button>
-    </div>
     <div id="profile"></div>
     <div id="cmpWrap"></div>
   </section>
@@ -181,8 +189,9 @@
     with H = height above the altimeter setting source, H₀ = its elevation,
     t₀ = t<sub>AD</sub> + L₀·H₀, L₀ = 0.00198 °C/ft, rounded up to 10 ft. Accounts for aerodrome elevation;
     no correction at or above ISA.<br>
-    True height of an uncorrected altitude is found by solving h + ΔH(h) = H with the selected method.
-    Corrected FPA and missed-approach gradient are scaled by the FAF ratio (H + ΔH)/H.<br>
+    <b>Radar vectors</b>: the assigned altitude is flown uncorrected. Its true height h solves h + ΔH(h) = H with the selected
+    method, and the start of descent is where the GP has that true height. The profile is drawn in true altitudes.
+    Corrected FPA is scaled by indicated / true height; the missed-approach gradient by the FAF ratio (H + ΔH)/H.<br>
     For reference only: the operator's procedures and the published charts prevail.
   </section>
 </main>
@@ -197,7 +206,7 @@
     {name:"FAF", fixed:true, faf:true, key:true},
     {name:"DA / MDA", fixed:true, da:true}, {name:"Missed App.", fixed:true}
   ];
-  var state = { elev:"", oat:"", dp:"", fpa:"3", ga:"2.5", rows:[] };
+  var state = { elev:"", oat:"", dp:"", fpa:"3", ga:"2.5", atc:"", view:"vec", rows:[] };
 
   function load(){
     try{ var s = JSON.parse(localStorage.getItem(KEY)); if(s && s.rows) state = s; }catch(e){}
@@ -257,7 +266,8 @@
   }
 
   var $ = function(id){ return document.getElementById(id); };
-  var inputs = ["elev","oat","dp","fpa","ga"];
+  var inputs = ["elev","oat","dp","fpa","ga","atc"];
+  function isVec(){ return state.view !== "own" && state.view !== "cor"; }
 
   function renderRows(){
     var tb = $("rows"); tb.innerHTML = "";
@@ -306,6 +316,24 @@
       if(r.name === "MSA") res.msa = {pub:a, cor:k.alt};
     });
 
+    // Two cases. GP height at distance d (same reference as the FAF distance): gpH(d) = Hf - (dp - d)*ftnm
+    var vec = isVec(), geo = null;
+    $("atcWrap").classList.toggle("hidden", !vec);
+    $("atc").placeholder = res.faf ? fmt(res.faf.pub) : "4000";
+    if(haveT && !none && res.faf && res.faf.pub > elev && !isNaN(dp) && dp > 0 && !isNaN(fpa) && fpa > 0){
+      var atc = num(state.atc); if(isNaN(atc) || atc <= elev) atc = res.faf.pub;
+      var g = 6076.12*Math.tan(fpa*Math.PI/180), Hp = res.faf.pub - elev;
+      var hAtc = trueHeight(atc - elev, tAD, elev);       // true height when flying the ATC altitude as assigned
+      geo = { ftnm:g, Hf:Hp, atc:atc, hAtc:hAtc, dVec: dp - (Hp - hAtc)/g };
+      if(geo.dVec <= 0) geo = null;
+    }
+    if(vec && geo && geo.atc < res.faf.cor){
+      state.rows.forEach(function(r, i){
+        if(r.faf){ $("c"+i).textContent = fmt(geo.atc); $("d"+i).textContent = "ATC"; }
+      });
+    }
+    var dStart = vec && geo ? geo.dVec : dp;              // start of descent in the selected case
+
     // ALTITUDES vs DISTANCES ladder: anchored on FAF altitude at FAF distance,
     // GP altitudes derived along the FPA (same distance reference as the FAF)
     var fafRow = state.rows.filter(function(r){ return r.faf; })[0];
@@ -313,7 +341,7 @@
     if(!isNaN(fpa) && fpa > 0 && !isNaN(dp) && dp > 0 && !isNaN(fafA)){
       var ftnm = 6076.12*Math.tan(fpa*Math.PI/180), cols = [9,8,7,6,5,4,3,2];
       var alts = cols.map(function(d){ return Math.round((fafA - (dp - d)*ftnm)/10)*10; });
-      var cls = cols.map(function(d){ return d > dp + 1e-9 ? ' class="bf"' : ''; });
+      var cls = cols.map(function(d){ return d > dStart + 1e-9 ? ' class="bf"' : ''; });
       var h = '<div class="ladwrap"><table class="lad"><tr><th class="lh">NM</th>';
       cols.forEach(function(d,i){ h += '<th'+cls[i]+'>' + d + '</th>'; });
       h += '</tr><tr><td class="lh">ALT</td>';
@@ -326,7 +354,7 @@
       }
       h += '</table></div><div class="foot" style="margin-top:6px">Anchored on FAF ' + fmt(fafA) + '′ at ' + dp + ' NM, GP ' + fpaTxt(fpa) +
         '° (' + Math.round(ftnm) + ' ft/NM). Distances on the same reference as the FAF distance. ' +
-        (cols.some(function(d){ return d > dp; }) ? 'Dimmed columns: beyond the FAF (GP extended).' : '') + '</div>';
+        (cols.some(function(d){ return d > dStart; }) ? 'Dimmed columns: before the start of descent (' + dStart.toFixed(1) + ' NM).' : '') + '</div>';
       $("ladder").innerHTML = h;
     }else{
       $("ladder").innerHTML = '<div class="foot">Enter FAF altitude, FAF distance and FPA.</div>';
@@ -338,117 +366,132 @@
     if(none){
       m.push('<div class="msg info">' + (t0 >= 15 ? 'Temperature at or above ISA: no cold temperature correction required.' : 'OAT above 0 °C: the OM-A table gives no correction.') + '</div>');
     }
-    if(haveT && !none && res.msa && res.faf){
-      if(res.faf.pub >= res.msa.cor){
-        m.push('<div class="msg ok">Published FAF (' + fmt(res.faf.pub) + ') is at or above corrected MSA (' + fmt(res.msa.cor) + ').<br>Approach can be commenced at published altitude.</div>');
-      }else{
-        m.push('<div class="msg warn">Published FAF (' + fmt(res.faf.pub) + ') is below corrected MSA (' + fmt(res.msa.cor) + ').<br>Use the corrected FAF altitude (' + fmt(res.faf.cor) + ').</div>');
-      }
+    if(geo && vec){
+      m.push('<div class="msg info">Fly <b>' + fmt(geo.atc) + '′ as assigned, not corrected</b>. Start descent at <b>' + geo.dVec.toFixed(1) + ' NM</b>' +
+        (Math.abs(geo.dVec - dp) >= 0.05 ? ' instead of ' + dp.toFixed(1) + ' NM' : '') + ', then use the corrected altitudes.</div>');
+      if(geo.atc < res.faf.cor) m.push('<div class="msg warn">Vectors end before the FAF? The correction applies again: ' + fmt(res.faf.cor) + '′ at the FAF, or confirm with ATC that the assigned altitude is temperature compensated.</div>');
+    }else if(geo){
+      m.push('<div class="msg info">Fly the FAF at <b>' + fmt(res.faf.cor) + '′ (corrected)</b> and start descent at the published <b>' + dp.toFixed(1) + ' NM</b>. Advise ATC.</div>');
     }
     $("msgs").innerHTML = m.join("");
+    $("profTitle").textContent = "Approach profile · " + (vec ? "radar vectors" : "not vectored");
 
     // profile
-    var ok = haveT && !none && res.faf && !isNaN(dp) && dp > 0 && !isNaN(fpa) && fpa > 0;
+    var ok = !!geo;
     if(!ok){
       $("profile").innerHTML = none ? "" : '<div class="msg info">Enter OAT, FAF altitude, FAF distance and FPA to draw the profile.</div>';
       $("cmpWrap").innerHTML = "";
       save(); return;
     }
-    var Hf = res.faf.pub - elev;
-    var ratio = (Hf + res.faf.exact)/Hf;
-    var fpaC = Math.atan(Math.tan(fpa*Math.PI/180)*ratio)*180/Math.PI;
-    var gaC = !isNaN(ga) ? Math.round(ga*ratio*10)/10 : NaN; // nearest 0.1, as Lido
-    var hTrue = trueHeight(Hf, tAD, elev);          // true height when flying published FAF alt uncorrected
-    var dpNew = dp * hTrue / Hf;
-    var pct = (dpNew/dp - 1)*100;
-    var trueAlt = Math.round((hTrue + elev)/10)*10;
+    function indFpa(ratio){ return Math.atan(Math.tan(fpa*Math.PI/180)*ratio)*180/Math.PI; }
+    var ratioOwn = (geo.Hf + res.faf.exact)/geo.Hf, ratioVec = (geo.atc - elev)/geo.hAtc;
+    var gaC = !isNaN(ga) ? Math.round(ga*ratioOwn*10)/10 : NaN; // nearest 0.1, as Lido
+    var trueVec = Math.round((geo.hAtc + elev)/10)*10;
+    var shift = geo.dVec - dp;
 
     $("profile").innerHTML = drawProfile({
-      dp:dp, dpNew:dpNew, Hf:Hf, hTrue:hTrue, elev:elev,
-      fafPub:res.faf.pub, fafCor:res.faf.cor, trueAlt:trueAlt,
-      fpa:fpa, fpaC:fpaC, oat:tAD, da:res.da,
-      msaH: res.msa ? res.msa.pub - elev : 0, msaTrueUnc: res.msa ? trueHeight(res.msa.pub - elev, tAD, elev) : 0, msaPub: res.msa ? res.msa.pub : 0, msaCor: res.msa ? res.msa.cor : 0
+      vec:vec, dp:dp, dVec:geo.dVec, ftnm:geo.ftnm, Hf:geo.Hf, hAtc:geo.hAtc, trueVec:trueVec, atc:geo.atc,
+      fafPub:res.faf.pub, fafCor:res.faf.cor, fpa:fpa, fpaC:indFpa(vec ? ratioVec : ratioOwn), oat:tAD, da:res.da,
+      msaH:res.msa ? res.msa.pub - elev : 0, msaPub:res.msa ? res.msa.pub : 0, msaCor:res.msa ? res.msa.cor : 0,
+      checks:cols.map(function(d,i){ return {d:d, h:geo.Hf - (dp - d)*geo.ftnm, alt:correctedAlt(alts[i], tAD, elev).alt}; })
     });
 
+    var sv = vec ? ' sel' : '', so = vec ? '' : ' sel';
     $("cmpWrap").innerHTML =
       '<table class="cmp" style="margin-top:12px">' +
-      '<tr><th></th><th>FAF not corrected</th><th>FAF corrected</th></tr>' +
-      '<tr><td class="k">Altitude</td><td>' + fmt(res.faf.pub) + '′</td><td class="hi">' + fmt(res.faf.cor) + '′</td></tr>' +
-      '<tr><td class="k">True altitude</td><td>' + fmt(trueAlt) + '′</td><td>' + fmt(res.faf.pub) + '′</td></tr>' +
-      '<tr><td class="k">FPA (indicated)</td><td>' + fpaTxt(fpa) + '°</td><td class="hi">' + fpaC.toFixed(1) + '°</td></tr>' +
-      '<tr><td class="k">GP intercept</td><td>' + dpNew.toFixed(1) + ' NM <span style="font-size:12px;color:var(--warn)">(' + pct.toFixed(1) + '%)</span></td><td class="hi">' + dp.toFixed(1) + ' NM</td></tr>' +
-      (!isNaN(gaC) ? '<tr><td class="k">Missed app. grad.</td><td>' + ga.toFixed(1) + ' %</td><td class="hi">' + gaC.toFixed(1) + ' %</td></tr>' : '') +
+      '<tr><th></th><th class="' + sv + '">Radar vectors</th><th class="' + so + '">Not vectored</th></tr>' +
+      '<tr><td class="k">Altitude to fly</td><td class="hi' + sv + '">' + fmt(geo.atc) + '′</td><td class="hi' + so + '">' + fmt(res.faf.cor) + '′</td></tr>' +
+      '<tr><td class="k">True altitude</td><td class="' + sv + '">' + fmt(trueVec) + '′</td><td class="' + so + '">' + fmt(res.faf.pub) + '′</td></tr>' +
+      '<tr><td class="k">Start of descent</td><td class="hi' + sv + '">' + geo.dVec.toFixed(1) + ' NM' +
+        (Math.abs(shift) >= 0.05 ? ' <span style="font-size:12px;font-weight:400">(' + (shift > 0 ? '+' : '−') + Math.abs(shift).toFixed(1) + ')</span>' : '') +
+        '</td><td class="hi' + so + '">' + dp.toFixed(1) + ' NM</td></tr>' +
+      '<tr><td class="k">FPA (indicated)</td><td class="' + sv + '">' + indFpa(ratioVec).toFixed(1) + '°</td><td class="' + so + '">' + indFpa(ratioOwn).toFixed(1) + '°</td></tr>' +
+      (!isNaN(gaC) ? '<tr><td class="k">Missed app. grad.</td><td class="' + sv + '">' + gaC.toFixed(1) + ' %</td><td class="' + so + '">' + gaC.toFixed(1) + ' %</td></tr>' : '') +
       '</table>';
     save();
   }
 
+  // Drawn in true heights: the GP is the same in both cases, the level segment is where the aircraft really is.
   function drawProfile(p){
-    var corrMode = state.view !== "unc";
-    var W = 360, H = 270, padL = 8, padR = 40, padT = 30, padB = 46;
-    var xMax = p.dp * 2.3;
-    var yMax = Math.max(p.fafCor - p.elev, (p.msaCor || 0) - p.elev) * 1.08;
+    var W = 360, H = 272, padL = 8, padR = 34, padT = 26, padB = 50;
+    var xMax = Math.max(p.dp, p.dVec)*1.75;                       // same scales in both cases
+    var yMax = Math.max(p.Hf, p.hAtc, p.msaH)*1.08;
     function X(d){ return W - padR - (d/xMax)*(W - padL - padR); }
     function Y(h){ return H - padB - (h/yMax)*(H - padT - padB); }
-    var xThr = X(0), yG = Y(0);
-    var ORANGE = "#ffb020", GREEN = "#3ccf8e", BLUE = "#5cc8ff", RED = "#ff6b5b";
-
-    // values for the selected view
-    var fafInd = corrMode ? p.fafCor : p.fafPub;                 // what the altimeter reads
-    var fafTrueH = corrMode ? p.Hf : p.hTrue;                    // true height above THR
-    var fafTrueAlt = Math.round((fafTrueH + p.elev)/10)*10;
-    var dInt = corrMode ? p.dp : p.dpNew;                        // GP intercept
-    var haveMsa = p.msaH > 0;
-    var msaInd = corrMode ? p.msaCor : p.msaPub;
-    var msaTrueH = corrMode ? p.msaH : p.msaTrueUnc;
-    var msaTrueAlt = Math.round((msaTrueH + p.elev)/10)*10;
-    var trueCol = corrMode ? ORANGE : RED;
-
+    function gp(d){ return p.Hf - (p.dp - d)*p.ftnm; }
+    var yG = Y(0), xThr = X(0);
+    var ORANGE = "#ffb020", GREEN = "#3ccf8e", BLUE = "#5cc8ff", GREY = "#8fa1bd", WHITE = "#e8eef7";
+    var HALO = ' stroke="#172235" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"';
+    var col = p.vec ? ORANGE : GREEN;
+    var d0 = p.vec ? p.dVec : p.dp, h0 = p.vec ? p.hAtc : p.Hf;    // start of descent
+    var x0 = X(d0), y0 = Y(h0);
     var s = [];
+    function line(x1,y1,x2,y2,c,w,extra){ s.push('<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+c+'" stroke-width="'+w+'"'+(extra||'')+'/>'); }
+    function text(x,y,t,size,c,extra){ s.push('<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+c+'"'+HALO+(extra||'')+'>'+t+'</text>'); }
+
     s.push('<svg viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Roboto,sans-serif">');
     // ground + runway
-    s.push('<line x1="'+padL+'" y1="'+yG+'" x2="'+(W-4)+'" y2="'+yG+'" stroke="#55688a" stroke-width="1.2"/>');
+    line(padL, yG, W-4, yG, "#55688a", 1.2);
     s.push('<rect x="'+xThr+'" y="'+(yG-3)+'" width="'+(W-4-xThr)+'" height="6" rx="1.5" fill="#2c3d5a" stroke="#8fa1bd" stroke-width=".8"/>');
-    s.push('<line x1="'+(xThr+4)+'" y1="'+yG+'" x2="'+(W-8)+'" y2="'+yG+'" stroke="#e8eef7" stroke-width="1" stroke-dasharray="4 4"/>');
 
-    // MSA: indicated (thin dashed) + true (dashed bold), across the GP, labels on the right
-    if(haveMsa){
-      var yMi = Y(msaInd - p.elev), yMt = Y(msaTrueH);
-      s.push('<line x1="'+padL+'" y1="'+yMi+'" x2="'+(W-4)+'" y2="'+yMi+'" stroke="'+GREEN+'" stroke-opacity=".55" stroke-width="1.2" stroke-dasharray="3 4"/>');
-      s.push('<line x1="'+padL+'" y1="'+yMt+'" x2="'+(W-4)+'" y2="'+yMt+'" stroke="'+GREEN+'" stroke-width="2" stroke-dasharray="8 5"/>');
-      s.push('<text x="'+(W-4)+'" y="'+(yMi-5)+'" font-size="10.5" fill="'+GREEN+'" fill-opacity=".8" text-anchor="end">MSA '+fmt(msaInd)+'′ indicated</text>');
-      s.push('<text x="'+(W-4)+'" y="'+(yMt+13)+'" font-size="11" font-weight="700" fill="'+GREEN+'" text-anchor="end">'+fmt(msaTrueAlt)+'′ TRUE</text>');
+    // MSA (only when not vectored)
+    if(!p.vec && p.msaH > 0){
+      line(padL, Y(p.msaH), W-4, Y(p.msaH), GREY, 1.2, ' stroke-dasharray="6 5"');
+      text(W-4, Y(p.msaH)-5, 'MSA '+fmt(p.msaCor)+'′ (publ. '+fmt(p.msaPub)+'′)', 10.5, GREY, ' text-anchor="end"');
     }
 
-    // FAF: indicated (thin) + true (bold), labels on the left
-    var xI = X(dInt), yFi = Y(fafInd - p.elev), yFt = Y(fafTrueH);
-    s.push('<line x1="'+padL+'" y1="'+yFi+'" x2="'+xI+'" y2="'+yFi+'" stroke="'+trueCol+'" stroke-opacity=".55" stroke-width="1.4" stroke-dasharray="3 4"/>');
-    s.push('<line x1="'+padL+'" y1="'+yFt+'" x2="'+xI+'" y2="'+yFt+'" stroke="'+trueCol+'" stroke-width="2.4"/>');
-    s.push('<line x1="'+xI+'" y1="'+yFi+'" x2="'+xI+'" y2="'+yG+'" stroke="'+trueCol+'" stroke-width="1" stroke-dasharray="3 4"/>');
-    s.push('<text x="'+padL+'" y="'+(yFi-6)+'" font-size="11" fill="'+trueCol+'" fill-opacity=".85">FAF '+fmt(fafInd)+'′ indicated'+(corrMode?' (corrected)':' (not corrected)')+'</text>');
-    s.push('<text x="'+padL+'" y="'+(yFt+15)+'" font-size="12" font-weight="700" fill="'+trueCol+'">'+fmt(fafTrueAlt)+'′ TRUE</text>');
+    // GP: solid from the start of descent, dashed before it
+    var dEnd = Math.max(0, p.dp - p.Hf/p.ftnm), dFar = Math.max(p.dp, p.dVec);
+    if(dFar - d0 > 0.05) line(X(dFar), Y(gp(dFar)), x0, y0, BLUE, 1.6, ' stroke-dasharray="4 4" stroke-opacity=".6"');
+    line(x0, y0, X(dEnd), Y(gp(dEnd)), BLUE, 2.6);
 
-    // GP
-    var gpEndD = p.dp*1.01, gpEndH = p.Hf*gpEndD/p.dp;
-    s.push('<line x1="'+xThr+'" y1="'+yG+'" x2="'+X(gpEndD)+'" y2="'+Y(gpEndH)+'" stroke="'+BLUE+'" stroke-width="2.4"/>');
-    s.push('<circle cx="'+xI+'" cy="'+yFt+'" r="4.5" fill="'+trueCol+'"/>');
-    var gpF = 0.42, mx = xThr + gpF*(X(p.dp) - xThr) - 4, my = yG + gpF*(Y(p.Hf) - yG);
-    var ang = Math.atan((yG - Y(p.Hf))/(xThr - X(p.dp)))*180/Math.PI;
-    var gpTxt = corrMode ? fpaTxt(p.fpa)+'° GP ['+p.fpaC.toFixed(1)+'° ind.]' : fpaTxt(p.fpa)+'° GP';
-    s.push('<text transform="translate('+mx+','+my+') rotate('+ang+')" font-size="11" fill="'+BLUE+'" text-anchor="middle" dy="15">'+gpTxt+'</text>');
-
-    // DA marker
-    if(p.da && p.da.pub - p.elev > 0 && p.da.pub - p.elev < p.Hf){
-      var hd = p.da.pub - p.elev, dd = p.dp*hd/p.Hf;
-      s.push('<circle cx="'+X(dd)+'" cy="'+Y(hd)+'" r="3" fill="#e8eef7"/>');
-      s.push('<text x="'+(xThr+4)+'" y="'+(yG+32)+'" font-size="9.5" fill="#e8eef7" text-anchor="end">DA/MDA '+fmt(corrMode?p.da.cor:p.da.pub)+'′</text>');
+    // published FAF position, when the start of descent has moved
+    var moved = p.vec && Math.abs(p.dVec - p.dp) >= 0.05;
+    if(moved){
+      line(X(p.dp), Y(p.Hf), X(p.dp), yG, GREY, 1, ' stroke-dasharray="2 4"');
+      s.push('<circle cx="'+X(p.dp)+'" cy="'+Y(p.Hf)+'" r="4" fill="#172235" stroke="'+GREY+'" stroke-width="1.5"/>');
+      if(p.dVec < p.dp) text(X(p.dp), Y(p.Hf)-9, 'Published FAF', 10, GREY, ' text-anchor="middle"');
+      else text(X(p.dp)+5, yG-10, 'Publ. FAF', 10, GREY);
+      var ya = yG - 12, dir = X(p.dVec) > X(p.dp) ? 1 : -1, xe = X(p.dVec) - dir*2;
+      line(X(p.dp), ya, xe, ya, ORANGE, 1.6);
+      s.push('<path d="M'+xe+' '+ya+' l'+(-dir*6)+' -3.5 v7 z" fill="'+ORANGE+'"/>');
     }
-    // distance
-    s.push('<text x="'+xI+'" y="'+(yG+16)+'" font-size="12" font-weight="700" fill="'+trueCol+'" text-anchor="middle">'+dInt.toFixed(1)+' NM</text>');
-    s.push('<text x="'+xThr+'" y="'+(yG+16)+'" font-size="11" fill="#8fa1bd" text-anchor="middle">THR</text>');
-    // OAT box bottom-left
-    var oy = yG + 12;
-    s.push('<rect x="'+padL+'" y="'+oy+'" width="96" height="26" rx="6" fill="none" stroke="'+BLUE+'" stroke-width="1.2"/>');
-    s.push('<text x="'+(padL+48)+'" y="'+(oy+17.5)+'" font-size="12.5" fill="'+BLUE+'" text-anchor="middle" font-weight="600">OAT '+(p.oat>0?'+':'')+p.oat+'°C</text>');
+
+    // level segment: where the aircraft really is, labelled with what the altimeter reads
+    line(padL, y0, x0, y0, col, 2.8);
+    line(x0, y0, x0, yG, col, 1.2, ' stroke-dasharray="3 4"');
+    text(padL, y0+17, (p.vec ? 'ATC ' : 'FAF ')+fmt(p.vec ? p.atc : p.fafCor)+'′', 15, col, ' font-weight="700"');
+    text(padL, y0+31, p.vec ? 'NOT corrected' : 'corrected (publ. '+fmt(p.fafPub)+'′)', 10.5, col);
+    text(padL, y0+45, 'true altitude '+fmt(p.vec ? p.trueVec : p.fafPub)+'′', 10.5, GREY);
+
+    // corrected altitudes along the GP
+    p.checks.forEach(function(c){
+      if(c.d > d0 + 1e-9 || c.h <= 0) return;
+      line(X(c.d), yG-3, X(c.d), yG+3, GREY, 1);
+      text(X(c.d), yG+14, c.d, 10.5, GREY, ' text-anchor="middle"');
+      s.push('<circle cx="'+X(c.d)+'" cy="'+Y(c.h)+'" r="2.8" fill="'+WHITE+'"/>');
+      if(d0 - c.d > 0.05) text(X(c.d)+5, Y(c.h)-4, fmt(c.alt), 11, WHITE, ' font-weight="700"');
+    });
+    s.push('<circle cx="'+x0+'" cy="'+y0+'" r="5" fill="'+col+'"/>');
+
+    // GP angle, under the line
+    var dm = d0*0.45, ang = Math.atan((Y(gp(0)) - Y(gp(d0)))/(X(0) - X(d0)))*180/Math.PI;
+    s.push('<text transform="translate('+X(dm)+','+Y(gp(dm))+') rotate('+ang+')" font-size="10.5" fill="'+BLUE+'" text-anchor="middle" dy="15"'+HALO+'>'+fpaTxt(p.fpa)+'° ['+p.fpaC.toFixed(1)+'° ind.]</text>');
+
+    // distances
+    var y2 = yG + 31;
+    if(moved){
+      var near = p.dVec < p.dp;
+      text(X(p.dp)+(near ? 6 : -6), y2, p.dp.toFixed(1), 11, GREY, ' text-anchor="'+(near ? 'end' : 'start')+'"');
+      text(x0+(near ? -8 : 8), y2, d0.toFixed(1)+' NM', 13, col, ' font-weight="700" text-anchor="'+(near ? 'start' : 'end')+'"');
+    }else{
+      text(x0, y2, d0.toFixed(1)+' NM', 13, col, ' font-weight="700" text-anchor="middle"');
+    }
+    text(xThr, yG+14, 'THR', 10.5, GREY, ' text-anchor="middle"');
+    if(p.da) text(W-4, y2, 'DA/MDA '+fmt(p.da.cor)+'′', 10.5, WHITE, ' text-anchor="end"');
+    // OAT
+    s.push('<rect x="'+padL+'" y="'+(yG+16)+'" width="80" height="24" rx="6" fill="none" stroke="'+BLUE+'" stroke-width="1.2"/>');
+    s.push('<text x="'+(padL+40)+'" y="'+(yG+32)+'" font-size="11.5" fill="'+BLUE+'" text-anchor="middle" font-weight="600">OAT '+(p.oat>0?'+':'')+p.oat+'°C</text>');
     s.push('</svg>');
     return s.join("");
   }
@@ -473,7 +516,7 @@
       if(d === null) return;
       state.rows.splice(+d, 1); renderRows(); compute();
     });
-    function setSeg(){ Array.prototype.forEach.call($("viewSeg").children, function(b){ b.classList.toggle("on", b.getAttribute("data-v") === (state.view==="unc"?"unc":"cor")); }); }
+    function setSeg(){ Array.prototype.forEach.call($("viewSeg").children, function(b){ b.classList.toggle("on", b.getAttribute("data-v") === (isVec()?"vec":"own")); }); }
     setSeg();
     $("viewSeg").addEventListener("click", function(e){
       var v = e.target.getAttribute("data-v"); if(!v) return;
@@ -493,9 +536,9 @@
       renderRows(); compute();
     });
     $("clearBtn").addEventListener("click", function(){
-      state.oat = ""; state.dp = "";
+      state.oat = ""; state.dp = ""; state.atc = "";
       state.rows.forEach(function(r){ r.alt = ""; });
-      $("oat").value = ""; $("dp").value = "";
+      $("oat").value = ""; $("dp").value = ""; $("atc").value = "";
       renderRows(); compute();
     });
   }
